@@ -32,6 +32,12 @@ object ContainerSessionManager {
         return passwords.isNotEmpty()
     }
 
+    internal fun removeSessionsExcept(validContainerIds: Set<String>) {
+        passwords.keys.toList()
+            .filterNot { it in validContainerIds }
+            .forEach { passwords.remove(it) }
+    }
+
     fun triggerAutoLockEvent() {
         _autoLockTrigger.tryEmit(Unit)
     }

@@ -122,7 +122,7 @@ object ContainerAutoLockCoordinator : LifecycleEventObserver {
                     "lockedCount=$locked"
                 )
 
-                if (locked > 0) {
+                if (hasSession) {
                     ContainerSessionManager.triggerAutoLockEvent()
                     AutoLockDiagnosticsStore.record(
                         context,

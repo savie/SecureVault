@@ -58,6 +58,7 @@ class AppEntryViewModel(
     private var startupRecoveryJob: Job? = null
     private val manualRecoveryJobs = mutableMapOf<String, Job>()
     private var authGeneration = 0L
+    private var returnToUnlockAfterRecovery = false
 
     init {
         loadMasterPassword()
@@ -183,6 +184,7 @@ class AppEntryViewModel(
 
         if (current.stage != AppEntryStage.UNLOCK) return
 
+        returnToUnlockAfterRecovery = false
         authGeneration++
         val generation = authGeneration
 
@@ -199,14 +201,72 @@ class AppEntryViewModel(
     fun lock() {
         val current = _uiState.value
         if (current.masterPassword == null) return
+        if (current.stage != AppEntryStage.READY) return
 
         authGeneration++
+        val generation = authGeneration
         cancelRecoveryJobs()
+        returnToUnlockAfterRecovery = true
 
         _uiState.value = current.copy(
-            stage = AppEntryStage.UNLOCK,
-            recovery = ContainerRecoveryUiState()
+            stage = AppEntryStage.RECOVERY,
+            recovery = ContainerRecoveryUiState(isCheckingStartup = true)
         )
+
+        viewModelScope.launch {
+            try {
+                val lockVerified = withContext(Dispatchers.IO) {
+                    repository.lockAllMountedContainers()
+                }
+                val pending = repository.getPendingRecoveries()
+
+                if (!isCurrentRecovery(generation)) return@launch
+
+                if (lockVerified && pending.isEmpty()) {
+                    returnToUnlockAfterRecovery = false
+                    _uiState.value = _uiState.value.copy(
+                        stage = AppEntryStage.UNLOCK,
+                        recovery = ContainerRecoveryUiState()
+                    )
+                } else if (pending.isNotEmpty()) {
+                    val errors = pending.associate { item ->
+                        item.id to
+                            "Automatic locking did not finish. Recover this Container to complete locking."
+                    }
+                    _uiState.value = _uiState.value.copy(
+                        stage = AppEntryStage.RECOVERY,
+                        recovery = ContainerRecoveryUiState(
+                            isCheckingStartup = false,
+                            pending = pending,
+                            errors = errors
+                        )
+                    )
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        stage = AppEntryStage.RECOVERY,
+                        recovery = ContainerRecoveryUiState(
+                            isCheckingStartup = false,
+                            startupError =
+                                "SecureVault could not verify that every Container is locked. Retry to continue."
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.e("SecureVault", "Lock Vault operation failed", e)
+                if (isCurrentRecovery(generation)) {
+                    _uiState.value = _uiState.value.copy(
+                        stage = AppEntryStage.RECOVERY,
+                        recovery = ContainerRecoveryUiState(
+                            isCheckingStartup = false,
+                            startupError =
+                                "SecureVault could not lock every Container. Retry to continue."
+                        )
+                    )
+                }
+            }
+        }
     }
 
     fun requireReauthentication() {
@@ -218,6 +278,7 @@ class AppEntryViewModel(
             current.stage == AppEntryStage.READY ||
             current.stage == AppEntryStage.UNLOCK
         ) {
+            returnToUnlockAfterRecovery = false
             authGeneration++
             cancelRecoveryJobs()
 
@@ -239,7 +300,86 @@ class AppEntryViewModel(
         val password = current.masterPassword ?: return
         if (current.stage != AppEntryStage.RECOVERY) return
 
-        runStartupChecks(password, authGeneration)
+        if (returnToUnlockAfterRecovery) {
+            runLockVerification(authGeneration)
+        } else {
+            runStartupChecks(password, authGeneration)
+        }
+    }
+
+    private fun runLockVerification(generation: Long) {
+        if (startupRecoveryJob?.isActive == true) return
+        if (!isCurrentRecovery(generation)) return
+
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            _uiState.value = _uiState.value.copy(
+                stage = AppEntryStage.RECOVERY,
+                recovery = ContainerRecoveryUiState(
+                    isCheckingStartup = true
+                )
+            )
+
+            try {
+                val lockVerified = withContext(Dispatchers.IO) {
+                    repository.lockAllMountedContainers()
+                }
+                val pending = repository.getPendingRecoveries()
+
+                if (!isCurrentRecovery(generation)) return@launch
+
+                if (lockVerified && pending.isEmpty()) {
+                    returnToUnlockAfterRecovery = false
+                    _uiState.value = _uiState.value.copy(
+                        stage = AppEntryStage.UNLOCK,
+                        recovery = ContainerRecoveryUiState()
+                    )
+                } else if (pending.isNotEmpty()) {
+                    val errors = pending.associate { item ->
+                        item.id to
+                            "Automatic locking did not finish. Recover this Container to complete locking."
+                    }
+                    _uiState.value = _uiState.value.copy(
+                        stage = AppEntryStage.RECOVERY,
+                        recovery = ContainerRecoveryUiState(
+                            isCheckingStartup = false,
+                            pending = pending,
+                            errors = errors
+                        )
+                    )
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        stage = AppEntryStage.RECOVERY,
+                        recovery = ContainerRecoveryUiState(
+                            isCheckingStartup = false,
+                            startupError =
+                                "SecureVault could not verify that every Container is locked. Retry to continue."
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.e(
+                    "SecureVault",
+                    "Lock Vault verification failed",
+                    e
+                )
+
+                if (isCurrentRecovery(generation)) {
+                    _uiState.value = _uiState.value.copy(
+                        stage = AppEntryStage.RECOVERY,
+                        recovery = ContainerRecoveryUiState(
+                            isCheckingStartup = false,
+                            startupError =
+                                "SecureVault could not verify that every Container is locked. Retry to continue."
+                        )
+                    )
+                }
+            }
+        }
+
+        startupRecoveryJob = job
+        job.start()
     }
 
     private fun runStartupChecks(
@@ -324,8 +464,14 @@ class AppEntryViewModel(
                 if (!isCurrentRecovery(generation)) return@launch
 
                 if (remaining.isEmpty()) {
+                    val nextStage = if (returnToUnlockAfterRecovery) {
+                        AppEntryStage.UNLOCK
+                    } else {
+                        AppEntryStage.READY
+                    }
+                    returnToUnlockAfterRecovery = false
                     _uiState.value = _uiState.value.copy(
-                        stage = AppEntryStage.READY,
+                        stage = nextStage,
                         recovery = ContainerRecoveryUiState(
                             pending = emptyList()
                         )
@@ -412,12 +558,24 @@ class AppEntryViewModel(
                 }
 
                 if (success && remaining.isEmpty()) {
-                    _uiState.value = _uiState.value.copy(
-                        stage = AppEntryStage.READY,
-                        recovery = ContainerRecoveryUiState(
-                            pending = emptyList()
+                    if (returnToUnlockAfterRecovery) {
+                        _uiState.value = _uiState.value.copy(
+                            stage = AppEntryStage.RECOVERY,
+                            recovery = updated.copy(
+                                pending = emptyList(),
+                                busyIds = updated.busyIds - item.id,
+                                errors = errors
+                            )
                         )
-                    )
+                        runLockVerification(generation)
+                    } else {
+                        _uiState.value = _uiState.value.copy(
+                            stage = AppEntryStage.READY,
+                            recovery = ContainerRecoveryUiState(
+                                pending = emptyList()
+                            )
+                        )
+                    }
                 } else {
                     _uiState.value = _uiState.value.copy(
                         recovery = updated.copy(

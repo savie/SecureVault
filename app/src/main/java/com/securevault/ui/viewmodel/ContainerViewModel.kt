@@ -31,7 +31,9 @@ class ContainerViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             ContainerSessionManager.autoLockTrigger.collect {
                 refreshContainers()
-                _uiState.value = _uiState.value.copy(message = "🔒 Container auto-locked (inactivity)")
+                _uiState.value = _uiState.value.copy(
+                    message = "🔒 Auto-Lock check completed. Verify any Containers still open."
+                )
             }
         }
     }

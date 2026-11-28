@@ -42,8 +42,8 @@ fun ContainerRecoveryScreen(
         Spacer(Modifier.height(12.dp))
 
         Text(
-            "SecureVault is verifying Container storage and recovering " +
-                "data left open by a previous session. Complete this process before continuing."
+            "SecureVault is verifying and securing Container data. " +
+                "Complete this process before continuing."
         )
 
         Spacer(Modifier.height(24.dp))
@@ -51,7 +51,7 @@ fun ContainerRecoveryScreen(
         if (recovery.isCheckingStartup) {
             CircularProgressIndicator()
             Spacer(Modifier.height(12.dp))
-            Text("Migrating and verifying Container storage...")
+            Text("Verifying and securing Container storage...")
         } else if (recovery.startupError != null) {
             Text(
                 recovery.startupError,

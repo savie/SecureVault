@@ -6,6 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
+import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -203,29 +205,38 @@ object FileOperationHelper {
 
     private fun copyTree(source: File, destination: File): Boolean {
         return try {
-            if (!source.exists() || !source.canRead()) return false
+            val sourcePath = source.toPath()
+            val destinationPath = destination.toPath()
+            val noFollow = LinkOption.NOFOLLOW_LINKS
 
-            if (source.isDirectory) {
+            if (Files.isSymbolicLink(sourcePath) ||
+                Files.isSymbolicLink(destinationPath)
+            ) return false
+
+            val sourceDirectory = Files.isDirectory(sourcePath, noFollow)
+            val sourceRegularFile = Files.isRegularFile(sourcePath, noFollow)
+            if (!sourceDirectory && !sourceRegularFile) return false
+            if (sourceRegularFile && !source.canRead()) return false
+
+            if (sourceDirectory) {
                 if (destination.exists()) {
-                    if (!destination.isDirectory) return false
-                } else if (!destination.mkdirs() && !destination.isDirectory) {
+                    if (!Files.isDirectory(destinationPath, noFollow)) return false
+                } else if (!destination.mkdirs() &&
+                    !Files.isDirectory(destinationPath, noFollow)
+                ) {
                     return false
                 }
 
                 val children = source.listFiles() ?: return false
-
                 for (child in children) {
-                    if (!copyTree(child, File(destination, child.name))) {
-                        return false
-                    }
+                    if (!copyTree(child, File(destination, child.name))) return false
                 }
-
                 destination.setLastModified(source.lastModified())
                 true
             } else {
                 source.copyTo(destination, overwrite = false)
                 destination.setLastModified(source.lastModified())
-                destination.isFile &&
+                Files.isRegularFile(destinationPath, noFollow) &&
                     destination.length() == source.length() &&
                     sameContent(source, destination)
             }
@@ -236,19 +247,33 @@ object FileOperationHelper {
 
     private fun verifyTree(source: File, destination: File): Boolean {
         return try {
-            if (!source.exists() || !destination.exists()) return false
-            if (source.isDirectory != destination.isDirectory) return false
+            val sourcePath = source.toPath()
+            val destinationPath = destination.toPath()
+            val noFollow = LinkOption.NOFOLLOW_LINKS
 
-            if (source.isDirectory) {
+            if (Files.isSymbolicLink(sourcePath) ||
+                Files.isSymbolicLink(destinationPath) ||
+                !Files.exists(sourcePath, noFollow) ||
+                !Files.exists(destinationPath, noFollow)
+            ) return false
+
+            val sourceDirectory = Files.isDirectory(sourcePath, noFollow)
+            val destinationDirectory = Files.isDirectory(destinationPath, noFollow)
+            if (sourceDirectory != destinationDirectory) return false
+
+            if (sourceDirectory) {
                 val sourceChildren = source.listFiles() ?: return false
                 val destinationChildren = destination.listFiles() ?: return false
-
                 if (sourceChildren.size != destinationChildren.size) return false
 
                 sourceChildren.all { child ->
                     verifyTree(child, File(destination, child.name))
                 }
             } else {
+                if (!Files.isRegularFile(sourcePath, noFollow) ||
+                    !Files.isRegularFile(destinationPath, noFollow)
+                ) return false
+
                 source.length() == destination.length() &&
                     sameContent(source, destination)
             }
@@ -285,9 +310,10 @@ object FileOperationHelper {
 
     private fun exists(file: File): Boolean {
         return try {
-            provider.exists(file.absolutePath) || file.exists()
+            provider.exists(file.absolutePath) ||
+                Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS)
         } catch (_: Exception) {
-            file.exists()
+            Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS)
         }
     }
 

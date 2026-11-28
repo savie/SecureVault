@@ -150,8 +150,12 @@ object MasterPasswordStore {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
         return try {
-            val encryptedPassword = encrypt(password)
+            // Never overwrite existing ciphertext using a silently regenerated key.
+            if (prefs.contains(ENCRYPTED_KEY)) {
+                getExistingKey()
+            }
 
+            val encryptedPassword = encrypt(password)
             val encryptedSaved = prefs.edit()
                 .putString(ENCRYPTED_KEY, encryptedPassword)
                 .commit()
@@ -159,11 +163,10 @@ object MasterPasswordStore {
             if (!encryptedSaved) return false
 
             if (prefs.contains(LEGACY_KEY)) {
-                prefs.edit().remove(LEGACY_KEY).commit()
-            } else {
-                true
+                if (!prefs.edit().remove(LEGACY_KEY).commit()) return false
             }
-        } catch (e: Exception) {
+            true
+        } catch (_: Exception) {
             false
         }
     }

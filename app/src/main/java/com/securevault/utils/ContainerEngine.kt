@@ -9,8 +9,13 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.FilterInputStream
+import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -327,45 +332,134 @@ object ContainerEngine {
     }
 
     private fun zipFolder(folder: File, zipFile: File) {
+        val noFollow = LinkOption.NOFOLLOW_LINKS
+        if (Files.isSymbolicLink(folder.toPath()) ||
+            !Files.isDirectory(folder.toPath(), noFollow)
+        ) {
+            throw IOException("Container source must be a real directory")
+        }
+
+        val root = folder.canonicalFile
         ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
             val buffer = ByteArray(64 * 1024)
 
-            folder.walkTopDown()
-                .filter { it.isFile }
-                .forEach { file ->
-                    val entryName = file.relativeTo(folder).path
-                    val entry = ZipEntry(entryName)
-                    entry.time = file.lastModified()
-
-                    zos.putNextEntry(entry)
-
-                    val inputStream: InputStream = try {
-                        FileInputStream(file)
-                    } catch (e: Exception) {
-                        if (FileAccessManager.rootOperations.isAvailable()) {
-                            val process = Runtime.getRuntime().exec(
-                                arrayOf(
-                                    "su",
-                                    "-c",
-                                    "cat \"" + file.absolutePath + "\""
-                                )
-                            )
-                            process.inputStream
-                        } else {
-                            throw e
-                        }
-                    }
-
-                    inputStream.use { input ->
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            if (count > 0) zos.write(buffer, 0, count)
-                        }
-                    }
-
-                    zos.closeEntry()
+            fun addDirectory(directory: File) {
+                val path = directory.toPath()
+                if (Files.isSymbolicLink(path) ||
+                    !Files.isDirectory(path, noFollow)
+                ) {
+                    throw IOException("Unsupported directory entry")
                 }
+
+                val children = directory.listFiles()?.sortedBy { it.name }
+                    ?: throw IOException("Unable to list Container directory")
+
+                for (child in children) {
+                    val childPath = child.toPath()
+                    if (Files.isSymbolicLink(childPath)) {
+                        throw IOException("Symbolic links are not supported in Containers")
+                    }
+
+                    when {
+                        Files.isDirectory(childPath, noFollow) -> {
+                            val name = child.relativeTo(root).path
+                                .replace(File.separatorChar, '/') + "/"
+                            val entry = ZipEntry(name)
+                            entry.time = child.lastModified()
+                            zos.putNextEntry(entry)
+                            zos.closeEntry()
+                            addDirectory(child)
+                        }
+
+                        Files.isRegularFile(childPath, noFollow) -> {
+                            val name = child.relativeTo(root).path
+                                .replace(File.separatorChar, '/')
+                            val entry = ZipEntry(name)
+                            entry.time = child.lastModified()
+                            zos.putNextEntry(entry)
+
+                            val input: InputStream = try {
+                                FileInputStream(child)
+                            } catch (openError: Exception) {
+                                val rootOps = FileAccessManager.rootOperations
+                                if (!rootOps.isAvailable()) throw openError
+                                openRootInputStream(child) ?: throw openError
+                            }
+
+                            input.use { stream ->
+                                while (true) {
+                                    val count = stream.read(buffer)
+                                    if (count < 0) break
+                                    if (count > 0) zos.write(buffer, 0, count)
+                                }
+                            }
+                            zos.closeEntry()
+                        }
+
+                        else -> throw IOException("Unsupported filesystem entry in Container")
+                    }
+                }
+            }
+
+            addDirectory(root)
+        }
+    }
+
+    /**
+     * Root stream uses an argument-array process and a single-quoted path.
+     * Closing validates the su exit code, rejecting truncated reads.
+     */
+    private fun openRootInputStream(file: File): InputStream? {
+        fun shellQuote(value: String): String =
+            "'" + value.replace("'", "'\\''") + "'"
+
+        val command = "cat -- ${shellQuote(file.absolutePath)} 2>/dev/null"
+        val process = try {
+            Runtime.getRuntime().exec(arrayOf("su", "-c", command))
+        } catch (_: Exception) {
+            return null
+        }
+
+        try {
+            process.outputStream.close()
+            process.errorStream.close()
+        } catch (_: Exception) {
+            process.destroyForcibly()
+            return null
+        }
+
+        return object : FilterInputStream(process.inputStream) {
+            private var closed = false
+
+            override fun close() {
+                if (closed) return
+                closed = true
+
+                var streamError: IOException? = null
+                try {
+                    super.close()
+                } catch (e: IOException) {
+                    streamError = e
+                }
+
+                try {
+                    if (!process.waitFor(2, TimeUnit.MINUTES)) {
+                        process.destroyForcibly()
+                        throw IOException("Privileged file read timed out")
+                    }
+                    if (process.exitValue() != 0) {
+                        throw IOException("Privileged file read failed")
+                    }
+                } catch (e: InterruptedException) {
+                    process.destroyForcibly()
+                    Thread.currentThread().interrupt()
+                    throw IOException("Privileged file read interrupted", e)
+                } finally {
+                    try { process.errorStream.close() } catch (_: Exception) {}
+                }
+
+                streamError?.let { throw it }
+            }
         }
     }
 

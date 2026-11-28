@@ -2,6 +2,7 @@ package com.securevault.fs
 
 import com.topjohnwu.superuser.Shell
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 class ProRootOperations : RootOperations {
 
@@ -15,10 +16,22 @@ class ProRootOperations : RootOperations {
     }
 
     override fun isAvailable(): Boolean {
+        var process: Process? = null
         return try {
-            val process = Runtime.getRuntime().exec(arrayOf("su", "-c", "id"))
-            process.waitFor() == 0
+            process = Runtime.getRuntime().exec(arrayOf("su", "-c", "id"))
+            process.outputStream.close()
+            if (!process.waitFor(10, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                false
+            } else {
+                process.exitValue() == 0
+            }
+        } catch (e: InterruptedException) {
+            process?.destroyForcibly()
+            Thread.currentThread().interrupt()
+            false
         } catch (_: Exception) {
+            process?.destroyForcibly()
             false
         }
     }
@@ -115,10 +128,25 @@ class ProRootOperations : RootOperations {
     }
 
     override fun execAsRoot(command: String): Boolean {
+        var process: Process? = null
         return try {
-            val process = Runtime.getRuntime().exec(arrayOf("su", "-c", command))
-            process.waitFor() == 0
+            // Keep process output from filling Runtime.exec pipes.
+            val wrapped = "($command) >/dev/null 2>&1"
+            process = Runtime.getRuntime().exec(arrayOf("su", "-c", wrapped))
+            process.outputStream.close()
+
+            if (!process.waitFor(5, TimeUnit.MINUTES)) {
+                process.destroyForcibly()
+                false
+            } else {
+                process.exitValue() == 0
+            }
+        } catch (e: InterruptedException) {
+            process?.destroyForcibly()
+            Thread.currentThread().interrupt()
+            false
         } catch (_: Exception) {
+            process?.destroyForcibly()
             false
         }
     }

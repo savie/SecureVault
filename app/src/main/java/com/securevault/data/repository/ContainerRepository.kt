@@ -949,9 +949,39 @@ class ContainerRepository(private val context: Context) {
         }
     }
 
+    suspend fun lockAllMountedContainers(): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                repeat(2) {
+                    autoLockAll()
+                    val current = dbHelper.getAllContainers()
+                    ContainerSessionManager.removeSessionsExcept(
+                        current.map { it.id }.toSet()
+                    )
+
+                    if (current.none { it.isMounted } &&
+                        !ContainerSessionManager.hasAnySession()
+                    ) {
+                        return@withContext true
+                    }
+                }
+                false
+            } catch (e: Exception) {
+                android.util.Log.e(
+                    "ContainerRepository",
+                    "Lock-all verification failed",
+                    e
+                )
+                false
+            }
+        }
+
     suspend fun autoLockAll(): Int = withContext(Dispatchers.IO) {
         var lockedCount = 0
         val containers = dbHelper.getAllContainers()
+        ContainerSessionManager.removeSessionsExcept(
+            containers.map { it.id }.toSet()
+        )
 
         AutoLockDiagnosticsStore.record(
             context,
