@@ -31,6 +31,24 @@ sealed class ArchiveResult {
 object ArchiveHelper {
 
     private const val BUFFER_SIZE = 8192
+    private const val MAX_ENTRIES = 10_000
+    private const val MAX_ENTRY_BYTES = 512L * 1024L * 1024L
+    private const val MAX_TOTAL_BYTES = 1024L * 1024L * 1024L
+    private class ExtractionBudget {
+        var entries = 0
+        var total = 0L
+        fun count() { require(++entries <= MAX_ENTRIES) { "Archive entry count limit exceeded." } }
+        fun copy(input: InputStream, output: java.io.OutputStream) {
+            val buffer = ByteArray(BUFFER_SIZE); var current = 0L
+            while (true) { val n=input.read(buffer); if(n<0) break; if(n==0) continue
+                current=Math.addExact(current,n.toLong()); total=Math.addExact(total,n.toLong())
+                require(current<=MAX_ENTRY_BYTES) { "Archive entry size limit exceeded." }
+                require(total<=MAX_TOTAL_BYTES) { "Archive total size limit exceeded." }
+                output.write(buffer,0,n)
+            }
+        }
+    }
+    private val budget = ThreadLocal<ExtractionBudget>()
 
     fun detectFormat(file: File): ArchiveFormat? {
         val name = file.name.lowercase()
@@ -100,6 +118,7 @@ object ArchiveHelper {
                     ?: throw IllegalArgumentException("Folder tujuan tidak valid.")
 
                 extractDirectoryMap.set(mutableMapOf())
+                budget.set(ExtractionBudget())
                 val baseName = when (format) {
                     ArchiveFormat.ZIP -> archiveFile.name.dropLast(4)
                     ArchiveFormat.TAR_GZ -> archiveFile.name.dropLast(7)
@@ -111,18 +130,22 @@ object ArchiveHelper {
                 }
 
                 extractDirectoryMap.remove()
+                budget.remove()
                 ArchiveResult.Success(parent)
             } catch (e: CancellationException) {
                 cleanupCreated(created)
                 extractDirectoryMap.remove()
+                budget.remove()
                 throw e
             } catch (e: Exception) {
                 cleanupCreated(created)
                 extractDirectoryMap.remove()
+                budget.remove()
                 ArchiveResult.Failure(e.message ?: "Gagal extract archive.")
             } catch (e: LinkageError) {
                 cleanupCreated(created)
                 extractDirectoryMap.remove()
+                budget.remove()
                 return@withContext ArchiveResult.Failure(e.message ?: "Komponen archive tidak tersedia.")
             }
         }
@@ -265,6 +288,7 @@ object ArchiveHelper {
         ).use { zip ->
             while (true) {
                 val entry = zip.getNextZipEntry() ?: break
+                budget.get()?.count() ?: error("Missing extraction budget")
 
                 require(!entry.isUnixSymlink) {
                     "Symbolic link di dalam ZIP tidak diizinkan."
@@ -291,6 +315,7 @@ object ArchiveHelper {
         TarArchiveInputStream(gzip).use { tar ->
             while (true) {
                 val entry = tar.getNextTarEntry() ?: break
+                budget.get()?.count() ?: error("Missing extraction budget")
 
                 require(!entry.isSymbolicLink && !entry.isLink) {
                     "Link di dalam TAR tidak diizinkan."
@@ -352,7 +377,7 @@ object ArchiveHelper {
 
         try {
             FileOutputStream(target).buffered().use { output ->
-                input.copyTo(output, BUFFER_SIZE)
+                budget.get()?.copy(input, output) ?: error("Missing extraction budget")
             }
         } catch (e: Exception) {
             target.delete()

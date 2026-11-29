@@ -14,10 +14,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.securevault.ui.viewmodel.FileItem
 import android.content.Intent
-import android.net.Uri
+import androidx.core.content.FileProvider
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import java.io.File
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import com.securevault.fs.FileAccessManager
 
 fun formatSize(size: Long): String {
     return when {
@@ -71,15 +74,95 @@ fun PropertyRow(label: String, value: String) {
     }
 }
 
-fun openFile(context: android.content.Context, item: FileItem) {
+suspend fun openFile(
+    context: android.content.Context,
+    item: FileItem
+) {
     try {
-        val ext = item.name.substringAfterLast(".", "")
-        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(Uri.fromFile(File(item.path)), mime)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val staged = withContext(Dispatchers.IO) {
+            val dir = File(context.cacheDir, "open-with")
+
+            if (!dir.exists() && !dir.mkdirs()) {
+                error("Cannot create sharing cache.")
+            }
+
+            val staleBefore =
+                System.currentTimeMillis() - 7L * 24L * 60L * 60L * 1000L
+
+            dir.listFiles()?.forEach { cached ->
+                if (cached.isFile &&
+                    cached.lastModified() in 1 until staleBefore
+                ) {
+                    cached.delete()
+                }
+            }
+
+            val safeName = item.name
+                .replace(Regex("[^A-Za-z0-9._ -]"), "_")
+                .take(120)
+                .ifBlank { "file" }
+
+            val stagedFile = File.createTempFile("sv_", "_$safeName", dir)
+
+            try {
+                val source = File(item.path)
+
+                try {
+                    source.inputStream().use { input ->
+                        stagedFile.outputStream().use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                } catch (ordinaryAccessError: Exception) {
+                    // Root fallback writes into the app-created file.
+                    // Original source is never modified or deleted.
+                    val root = FileAccessManager.rootOperations
+
+                    val copied = root.isAvailable() &&
+                        root.copyToAppReadableFile(
+                            source.absolutePath,
+                            stagedFile.absolutePath
+                        )
+
+                    if (!copied) throw ordinaryAccessError
+                }
+
+                stagedFile
+            } catch (e: Exception) {
+                stagedFile.delete()
+                throw e
+            }
         }
-        context.startActivity(Intent.createChooser(intent, "Open with"))
-    } catch (e: Exception) { Toast.makeText(context, "No app found", Toast.LENGTH_SHORT).show() }
+
+        withContext(Dispatchers.Main) {
+            val ext = item.name.substringAfterLast(".", "")
+            val mime = MimeTypeMap.getSingleton()
+                .getMimeTypeFromExtension(ext)
+                ?: "application/octet-stream"
+
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                staged
+            )
+
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+
+            context.startActivity(
+                Intent.createChooser(intent, "Open with")
+            )
+        }
+    } catch (e: Exception) {
+        withContext(Dispatchers.Main) {
+            Toast.makeText(
+                context,
+                e.message ?: "No compatible app found",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 }

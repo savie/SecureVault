@@ -44,6 +44,14 @@ fun VaultScreen(
     ) { uri: android.net.Uri? ->
         if (uri != null) viewModel.encryptFile(masterPassword, uri)
     }
+    var pendingRestoreFile by remember { mutableStateOf<VaultItem?>(null) }
+    val restoreDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*")
+    ) { uri: android.net.Uri? ->
+        val item = pendingRestoreFile
+        pendingRestoreFile = null
+        if (uri != null && item != null) viewModel.restoreFileToUri(masterPassword, item, uri)
+    }
 
     Scaffold(
         topBar = {
@@ -125,7 +133,12 @@ fun VaultScreen(
         VaultBottomSheet(
             file = selectedFile!!,
             onRestore = {
-                viewModel.restoreFile(masterPassword, selectedFile!!)
+                val item = selectedFile!!
+                val original = item.originalPath
+                if (original.isBlank() || !java.io.File(original).isAbsolute) {
+                    pendingRestoreFile = item
+                    restoreDocumentLauncher.launch(item.originalName)
+                } else viewModel.restoreFile(masterPassword, item)
                 showMenu = false
             },
             onDelete = { showDeleteDialog = true; showMenu = false },

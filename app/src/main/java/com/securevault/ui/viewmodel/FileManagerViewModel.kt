@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 data class FileItem(
     val name: String,
@@ -66,6 +67,8 @@ data class FileManagerState(
 
 class FileManagerViewModel(application: Application) : AndroidViewModel(application) {
     private val _state = MutableStateFlow(FileManagerState())
+    private val leftGeneration = AtomicLong(0L)
+    private val rightGeneration = AtomicLong(0L)
     val state: StateFlow<FileManagerState> = _state.asStateFlow()
 
     private val isRootAvailable = FileAccessManager.rootOperations.isAvailable()
@@ -90,65 +93,75 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun loadPanel(isLeft: Boolean, path: String, message: String? = null) {
         val cleanPath = path.replace("//", "/")
+        val generation = if (isLeft) leftGeneration.incrementAndGet() else rightGeneration.incrementAndGet()
+        fun latest() = if (isLeft) leftGeneration.get() == generation else rightGeneration.get() == generation
         viewModelScope.launch {
-            val currentPanel = if (isLeft) _state.value.leftPanel else _state.value.rightPanel
-            val newPanel = currentPanel.copy(isLoading = true, currentPath = cleanPath, message = message)
-            _state.value = if (isLeft) _state.value.copy(leftPanel = newPanel) else _state.value.copy(rightPanel = newPanel)
-
-            val items = withContext(Dispatchers.IO) {
-                val list = mutableListOf<FileItem>()
-                val provider = FileAccessManager.getProvider()
-                val appFilesDir = getApplication<Application>().filesDir.absolutePath
-                val containersTempRoot = "$appFilesDir/containers_temp"
-
-                if (cleanPath.startsWith("$containersTempRoot/") || cleanPath == containersTempRoot) {
-                    provider.list(cleanPath).forEach {
-                        list.add(FileItem(it.name, it.path, it.isDirectory, it.size))
+            if (!latest()) return@launch
+            val panel = if (isLeft) _state.value.leftPanel else _state.value.rightPanel
+            val loading = panel.copy(isLoading = true, currentPath = cleanPath, message = message)
+            _state.value = if (isLeft) _state.value.copy(leftPanel = loading) else _state.value.copy(rightPanel = loading)
+            try {
+                val items = withContext(Dispatchers.IO) {
+                    val list = mutableListOf<FileItem>(); val provider = FileAccessManager.getProvider()
+                    val appRoot = getApplication<Application>().filesDir.absolutePath; val tempRoot = "$appRoot/containers_temp"
+                    if (cleanPath.startsWith("$tempRoot/") || cleanPath == tempRoot) {
+                        provider.list(cleanPath).forEach { list.add(FileItem(it.name,it.path,it.isDirectory,it.size)) }; return@withContext list
                     }
-                    return@withContext list
-                }
+                    if (cleanPath == homePath) try {
+                        ContainerDbHelper(getApplication()).getAllContainers().filter { it.isMounted }.forEach {
+                            val mounted = "$tempRoot/${it.id}"; if (provider.exists(mounted)) list.add(FileItem("📦 ${it.name}",mounted,true,it.size))
+                        }
+                    } catch (_: Exception) { }
+                    val standardReadable = provider.canRead(cleanPath)
 
-                if (cleanPath == homePath) {
-                    try {
-                        val db = ContainerDbHelper(getApplication())
-                        val mounted = db.getAllContainers().filter { it.isMounted }
-                        mounted.forEach { c ->
-                            val tempPath = "$containersTempRoot/${c.id}"
-                            if (provider.exists(tempPath)) {
-                                list.add(FileItem("📦 ${c.name}", tempPath, true, c.size))
+                    // Protected paths and filesystem root must prefer root
+                    // metadata even when ordinary File.canRead() says true.
+                    // Match descendants as well as exact protected paths.
+                    val forceRoot = cleanPath == "/" ||
+                        forceRootPaths.any {
+                            cleanPath == it || cleanPath.startsWith("$it/")
+                        }
+
+                    if (isRootAvailable && (forceRoot || !standardReadable)) {
+                        val rootItems =
+                            FileAccessManager.rootOperations.listWithRoot(cleanPath)
+
+                        if (rootItems != null) {
+                            rootItems.forEach {
+                                list.add(
+                                    FileItem(it.name, it.path, it.isDirectory, it.size)
+                                )
+                            }
+                        } else if (standardReadable) {
+                            provider.list(cleanPath).forEach {
+                                list.add(
+                                    FileItem(it.name, it.path, it.isDirectory, it.size)
+                                )
                             }
                         }
-                    } catch (e: Exception) { /* ignore */ }
-                }
-
-                val mustUseRoot = forceRootPaths.contains(cleanPath) || isRootAvailable
-                if (mustUseRoot && isRootAvailable) {
-                    try {
-                        val rootItems = FileAccessManager.rootOperations.listWithRoot(cleanPath)
-                        rootItems?.forEach { info ->
-                            list.add(FileItem(info.name, info.path, info.isDirectory, info.size))
+                    } else if (standardReadable) {
+                        provider.list(cleanPath).forEach {
+                            list.add(
+                                FileItem(it.name, it.path, it.isDirectory, it.size)
+                            )
                         }
-                    } catch (e: Exception) { /* ignore */ }
-                }
-
-                if (list.isEmpty() || !isRootAvailable) {
-                    provider.list(cleanPath).forEach {
-                        list.add(FileItem(it.name, it.path, it.isDirectory, it.size))
                     }
+
+                    list
                 }
-
-                list
+                if (!latest()) return@launch
+                val now = if (isLeft) _state.value.leftPanel else _state.value.rightPanel
+                val done = now.copy(isLoading=false,currentPath=cleanPath,items=sortItems(items,now.sortOption,now.isAscending),isRootMode=isRootAvailable)
+                _state.value = if (isLeft) _state.value.copy(leftPanel=done) else _state.value.copy(rightPanel=done)
+            } catch (_: Exception) {
+                if (latest()) { val now=if(isLeft) _state.value.leftPanel else _state.value.rightPanel; val failed=now.copy(isLoading=false,message="❌ Unable to load directory."); _state.value=if(isLeft) _state.value.copy(leftPanel=failed) else _state.value.copy(rightPanel=failed) }
             }
-
-            val sortedItems = sortItems(items, newPanel.sortOption, newPanel.isAscending)
-            val updatedPanel = newPanel.copy(isLoading = false, items = sortedItems, isRootMode = isRootAvailable)
-            _state.value = if (isLeft) _state.value.copy(leftPanel = updatedPanel) else _state.value.copy(rightPanel = updatedPanel)
         }
     }
 
-    fun refreshPanel(isLeft: Boolean) {
+    fun refreshPanel(isLeft: Boolean, message: String? = null) {
         val path = if (isLeft) _state.value.leftPanel.currentPath else _state.value.rightPanel.currentPath
-        loadPanel(isLeft, path)
+        loadPanel(isLeft, path, message)
     }
 
     // FIX: Stop di "/" (root system), jangan balik ke home
@@ -250,8 +263,8 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                 )
             }
 
-            loadPanel(isLeftTarget, targetPath, message)
-            if (result is FileResult.Success) loadPanel(!isLeftTarget, otherPath)
+            refreshPanel(isLeftTarget, message)
+            if (result is FileResult.Success) refreshPanel(!isLeftTarget)
     }
     }
     fun resolveConflict(action: ConflictAction) {
@@ -276,8 +289,8 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                 is FileResult.Failure -> "❌ $operationName failed."
             }
 
-            loadPanel(conflict.isLeftTarget, targetPanel.currentPath, message)
-            if (result is FileResult.Success) loadPanel(!conflict.isLeftTarget, otherPath)
+            refreshPanel(conflict.isLeftTarget, message)
+            if (result is FileResult.Success) refreshPanel(!conflict.isLeftTarget)
         }
     }
 
@@ -346,7 +359,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                     "Compress failed: ${result.reason}"
             }
 
-            loadPanel(isLeft, panel.currentPath)
+            refreshPanel(isLeft)
             publishArchiveMessage(message)
         }
     }
@@ -375,7 +388,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                     "Extract failed: ${result.reason}"
             }
 
-            loadPanel(isLeft, panel.currentPath)
+            refreshPanel(isLeft)
             publishArchiveMessage(message)
         }
     }
@@ -400,7 +413,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                     "Encryption failed. Original file was kept."
             }
 
-            loadPanel(isLeft, panel.currentPath)
+            refreshPanel(isLeft)
             publishArchiveMessage(message)
         }
     }
@@ -420,7 +433,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                 panel.currentPath
             )
 
-            loadPanel(isLeft, panel.currentPath)
+            refreshPanel(isLeft)
             val message = when (result) {
                 VaultDecryptResult.SUCCESS ->
                     "Decrypted successfully."

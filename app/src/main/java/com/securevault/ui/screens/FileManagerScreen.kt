@@ -22,6 +22,7 @@ import com.securevault.utils.ArchiveFormat
 import com.securevault.utils.ArchiveHelper
 import com.securevault.utils.openFile
 import java.io.File
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -31,6 +32,7 @@ fun FileManagerScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var selectedItem by remember { mutableStateOf<FileItem?>(null) }
     var selectedIsLeft by remember { mutableStateOf(true) }
     var showMenu by remember { mutableStateOf(false) }
@@ -67,7 +69,7 @@ fun FileManagerScreen(
                 onRefresh = { viewModel.refreshPanel(isLeft = true) },
                 onItemClick = { item ->
                     if (item.isDirectory) viewModel.loadPanel(isLeft = true, path = item.path)
-                    else openFile(context = context, item = item)
+                    else scope.launch { openFile(context = context, item = item) }
                 },
                 onItemLongClick = { item ->
                     selectedItem = item; selectedIsLeft = true; showMenu = true
@@ -83,7 +85,7 @@ fun FileManagerScreen(
                 onRefresh = { viewModel.refreshPanel(isLeft = false) },
                 onItemClick = { item ->
                     if (item.isDirectory) viewModel.loadPanel(isLeft = false, path = item.path)
-                    else openFile(context = context, item = item)
+                    else scope.launch { openFile(context = context, item = item) }
                 },
                 onItemLongClick = { item ->
                     selectedItem = item; selectedIsLeft = false; showMenu = true

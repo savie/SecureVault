@@ -31,12 +31,17 @@ object ZipArchiveIntegrity {
         val rootPrefix = rootPath + File.separator
         val seenPaths = HashSet<String>()
         var totalBytes = 0L
+        var entryCount = 0
+        val maxEntries = 10_000
+        val maxEntryBytes = 512L * 1024L * 1024L
+        val maxTotalBytes = 1024L * 1024L * 1024L
 
         ZipFile(zipFile).use { archive ->
             val entries: Enumeration<out ZipEntry> = archive.entries()
 
             while (entries.hasMoreElements()) {
                 val entry = entries.nextElement()
+                if (++entryCount > maxEntries) throw IOException("ZIP entry count limit exceeded")
                 val name = entry.name
 
                 if (
@@ -56,6 +61,8 @@ object ZipArchiveIntegrity {
                 if (entry.size < 0L || entry.crc < 0L) {
                     throw IOException("ZIP entry metadata is incomplete")
                 }
+                if (!entry.isDirectory && entry.size > maxEntryBytes) throw IOException("ZIP entry size limit exceeded")
+                if (!entry.isDirectory && entry.size > maxTotalBytes - totalBytes) throw IOException("ZIP total size limit exceeded")
 
                 val output = File(root, name).canonicalFile
                 val outputPath = output.path
@@ -112,14 +119,13 @@ object ZipArchiveIntegrity {
                                 entryBytes,
                                 count.toLong()
                             )
-                            totalBytes = Math.addExact(
-                                totalBytes,
-                                count.toLong()
-                            )
-
-                            if (entryBytes > entry.size) {
-                                throw IOException("ZIP entry exceeds declared size")
+                            if (entryBytes > entry.size || entryBytes > maxEntryBytes) {
+                                throw IOException("ZIP entry size limit exceeded")
                             }
+                            if (count.toLong() > maxTotalBytes - totalBytes) {
+                                throw IOException("ZIP total size limit exceeded")
+                            }
+                            totalBytes = Math.addExact(totalBytes, count.toLong())
 
                             crc.update(buffer, 0, count)
                             fileOutput.write(buffer, 0, count)

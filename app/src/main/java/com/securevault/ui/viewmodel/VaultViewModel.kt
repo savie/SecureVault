@@ -61,6 +61,19 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun restoreFileToUri(password: String, item: VaultItem, destination: Uri) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true, message = "Decrypting & restoring...")
+            try {
+                val location = repository.decryptAndRestoreFileToUri(password, item, destination)
+                _uiState.value = _uiState.value.copy(isLoading = false, message = "✅ Restored to: $location")
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(isLoading = false, message = "❌ Error: ${e.message}")
+            }
+            refreshFiles()
+        }
+    }
+
     fun restoreFile(password: String, item: VaultItem) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(

@@ -52,6 +52,22 @@ class ProRootOperations : RootOperations {
         }
     }
 
+    override fun copyToAppReadableFile(
+        sourcePath: String,
+        destPath: String
+    ): Boolean {
+        return try {
+            // Destination is created by the app first.
+            // Root writes into that existing inode, preserving app ownership.
+            val command =
+                "cat ${quote(sourcePath)} > ${quote(destPath)} && " +
+                "test -f ${quote(destPath)}"
+            execAsRoot(command)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     override fun verifyCopyAsRoot(sourcePath: String, destPath: String): Boolean {
         return try {
             val script = """
@@ -153,44 +169,65 @@ class ProRootOperations : RootOperations {
 
     override fun listWithRoot(path: String): List<FileInfo>? {
         return try {
-            val quotedPath = quote(path)
-            val cmd = if (path == "/data/data" || path.startsWith("/data/data/")) {
-                "/system/bin/find $quotedPath -maxdepth 1 -mindepth 1 " +
-                    "-exec /system/bin/stat -c '%n|%s|%F' {} + 2>/dev/null"
-            } else {
-                "/system/bin/stat -c '%n|%s|%F' $quotedPath/* 2>/dev/null"
-            }
+            val q = quote(path)
+
+            // -L follows directory symlinks for metadata classification.
+            // maxdepth=1 prevents recursive traversal and symlink loops.
+            // NUL separators preserve filenames containing pipes/newlines.
+            // Base64 transports the complete result safely through libsu.
+            val cmd = """
+                /system/bin/find -L $q -mindepth 1 -maxdepth 1 \
+                    -printf '%p\0%s\0%M\0' |
+                    /system/bin/base64
+            """.trimIndent()
 
             val result = Shell.cmd(cmd).exec()
             if (!result.isSuccess) return null
 
-            val output = mutableListOf<FileInfo>()
-            result.out.forEach { line ->
-                if (line.isNotEmpty()) {
-                    val parts = line.split("|")
-                    if (parts.size == 3) {
-                        val fullPath = parts[0].trim()
-                        val name = File(fullPath).name
-                        val size = parts[1].trim().toLongOrNull() ?: 0L
-                        val isDirectory =
-                            parts[2].contains("directory", true) ||
-                            parts[2].contains("link", true)
+            val encoded = result.out.joinToString("") { it.trim() }
+            if (encoded.isEmpty()) return emptyList()
 
-                        output.add(
-                            FileInfo(
-                                name = name,
-                                path = fullPath,
-                                isDirectory = isDirectory,
-                                size = size,
-                                lastModified = 0L
-                            )
-                        )
-                    }
-                }
+            val raw = android.util.Base64.decode(
+                encoded,
+                android.util.Base64.DEFAULT
+            )
+
+            val content = String(raw, Charsets.UTF_8)
+            val fields = content.trimEnd('\u0000').split('\u0000')
+
+            if (fields.size % 3 != 0) return null
+
+            val output = ArrayList<FileInfo>(fields.size / 3)
+
+            var index = 0
+            while (index < fields.size) {
+                val fullPath = fields[index]
+                val size = fields[index + 1].toLongOrNull() ?: return null
+                val mode = fields[index + 2]
+
+                if (fullPath.isEmpty() || mode.isEmpty()) return null
+
+                // With find -L, a symlink targeting a directory has
+                // directory mode and remains navigable.
+                val isDirectory = mode.startsWith("d")
+
+                output.add(
+                    FileInfo(
+                        name = File(fullPath).name,
+                        path = fullPath,
+                        isDirectory = isDirectory,
+                        size = size,
+                        lastModified = 0L
+                    )
+                )
+
+                index += 3
             }
+
             output
         } catch (_: Exception) {
             null
         }
     }
+
 }

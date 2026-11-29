@@ -10,6 +10,12 @@ package com.securevault.fs
 interface RootOperations {
     fun isAvailable(): Boolean
     fun copyAsRoot(sourcePath: String, destPath: String): Boolean
+
+    /**
+     * Copy privileged source into an existing app-owned destination.
+     * Destination ownership and permissions must remain app-readable.
+     */
+    fun copyToAppReadableFile(sourcePath: String, destPath: String): Boolean
     /** Verifikasi isi dan struktur sumber/tujuan menggunakan akses privileged. */
     fun verifyCopyAsRoot(sourcePath: String, destPath: String): Boolean
     fun deleteAsRoot(path: String): Boolean

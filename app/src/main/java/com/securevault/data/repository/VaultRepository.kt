@@ -234,6 +234,19 @@ class VaultRepository(private val context: Context) {
         return !source.exists()
     }
 
+    suspend fun decryptAndRestoreFileToUri(masterPassword: String, item: VaultItem, destinationUri: Uri): String = withContext(Dispatchers.IO) {
+        val vaultFile = File(File(context.filesDir, "vault"), "${item.uuid}.svlt")
+        val temp = createRestoreTempFile()
+        try {
+            if (!vaultFile.isFile) throw IllegalStateException("Vault source file is missing.")
+            decryptToTemp(vaultFile, masterPassword, item.fileSize, temp)
+            val output = context.contentResolver.openOutputStream(destinationUri, "w") ?: throw IllegalStateException("Cannot open destination.")
+            output.use { stream -> FileInputStream(temp).use { input -> input.copyTo(stream) }; stream.flush() }
+            deleteVaultFile(item)
+            destinationUri.toString()
+        } finally { temp.delete() }
+    }
+
     suspend fun decryptAndRestoreFile(
         masterPassword: String,
         item: VaultItem
