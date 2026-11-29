@@ -12,21 +12,11 @@ local.properties
 *.iml
 .DS_Store
 
-# CodeOnTheGo specific caches
+# CodeOnTheGo
 .itsaky/
-
-# CodeOnTheGo IDE cache
 .cg/
 
-# Backup & temp files (jangan di-commit)
-*.bak_*
-*.tmp_*
-.tmp_*
-kondisi_aktual.txt
-struktur.txt
-*.bak
-
-# Local editor backups and temporary work files
+# Backup and temporary files
 *.bak
 *.bak_*
 *.pre_*
@@ -37,5 +27,7 @@ struktur.txt
 *~
 *.backup
 *.backup_*
-*~
-*.backup
+
+# Local audit output
+kondisi_aktual.txt
+struktur.txt

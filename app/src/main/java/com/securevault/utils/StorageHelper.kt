@@ -571,8 +571,14 @@ object StorageHelper {
     }
 
     private fun getCollectionForMime(mimeType: String): Uri {
-        return if (mimeType.startsWith("image/")) MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        else if (mimeType.startsWith("video/")) MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-        else MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        return if (mimeType.startsWith("image/")) {
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        } else if (mimeType.startsWith("video/")) {
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        } else {
+            MediaStore.Files.getContentUri("external")
+        }
     }
 }

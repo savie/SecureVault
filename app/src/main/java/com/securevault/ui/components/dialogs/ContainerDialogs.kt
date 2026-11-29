@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -292,7 +293,7 @@ fun ContainerPropertiesDialog(
     item: ContainerItem,
     onDismiss: () -> Unit
 ) {
-    val date = SimpleDateFormat("dd-MM-yyyy HH:mm:ss", Locale.getDefault()).format(Date(item.createdAt))
+    val date = SimpleDateFormat("dd-MM-yyyy HH:mm:ss", LocalConfiguration.current.locales[0]).format(Date(item.createdAt))
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Properties", color = Color.White) },
