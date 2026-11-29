@@ -13,11 +13,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.securevault.data.local.ContainerItem
+import com.securevault.ui.components.PasswordField
 import com.securevault.ui.screens.PasswordAction
 import com.securevault.utils.PropertyRow
 import com.securevault.utils.formatSize
@@ -36,8 +35,6 @@ fun CreateContainerDialog(
     var confirmPassword by remember { mutableStateOf("") }
     var useMasterPassword by remember { mutableStateOf(false) }
     var enableBiometric by remember { mutableStateOf(false) }
-    var isPasswordVisible by remember { mutableStateOf(false) }
-    var isConfirmVisible by remember { mutableStateOf(false) }
 
     val isMinLength = newPassword.length >= 8
     val hasUpperCase = newPassword.any { it.isUpperCase() }
@@ -78,21 +75,15 @@ fun CreateContainerDialog(
                 Text("Note: If you change Master Password, this container will require the old one.", color = Color.Gray, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 8.dp))
                 Spacer(Modifier.height(8.dp))
                 if (!useMasterPassword) {
-                    OutlinedTextField(
+                    PasswordField(
                         value = newPassword,
                         onValueChange = { newPassword = it },
-                        label = { Text("Container Password") },
+                        label = "Container Password",
                         singleLine = true,
-                        visualTransformation = if (isPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(onClick = { isPasswordVisible = !isPasswordVisible }) {
-                                Icon(
-                                    if (isPasswordVisible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
-                                    contentDescription = "Toggle", tint = Color.Gray
-                                )
-                            }
-                        },
-                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White
+                        )
                     )
                     Spacer(Modifier.height(8.dp))
                     if (newPassword.isNotEmpty()) {
@@ -107,21 +98,15 @@ fun CreateContainerDialog(
                         Text("Must contain: 8+ chars, A-Z, a-z, 0-9, symbol.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp))
                         Spacer(Modifier.height(8.dp))
                     }
-                    OutlinedTextField(
+                    PasswordField(
                         value = confirmPassword,
                         onValueChange = { confirmPassword = it },
-                        label = { Text("Confirm Password") },
+                        label = "Confirm Password",
                         singleLine = true,
-                        visualTransformation = if (isConfirmVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(onClick = { isConfirmVisible = !isConfirmVisible }) {
-                                Icon(
-                                    if (isConfirmVisible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
-                                    contentDescription = "Toggle", tint = Color.Gray
-                                )
-                            }
-                        },
-                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White
+                        )
                     )
                     Spacer(Modifier.height(8.dp))
                 }
@@ -202,7 +187,6 @@ fun PasswordInputDialog(
     onConfirm: (password: String) -> Unit
 ) {
     var passwordInput by remember { mutableStateOf("") }
-    var isPasswordVisible by remember { mutableStateOf(false) }
 
     val actionText = when (action) {
         is PasswordAction.Mount -> "Unlock Container"
@@ -220,18 +204,15 @@ fun PasswordInputDialog(
             Column {
                 Text("Enter password for '$containerName'", color = Color.LightGray)
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
+                PasswordField(
                     value = passwordInput,
                     onValueChange = { passwordInput = it },
-                    label = { Text("Password") },
+                    label = "Password",
                     singleLine = true,
-                    visualTransformation = if (isPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { isPasswordVisible = !isPasswordVisible }) {
-                            Icon(if (isPasswordVisible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff, contentDescription = "Toggle", tint = Color.Gray)
-                        }
-                    },
-                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White
+                    )
                 )
             }
         },

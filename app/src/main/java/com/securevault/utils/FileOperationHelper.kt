@@ -5,10 +5,8 @@ import com.securevault.fs.FileAccessProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileInputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption
-import java.security.MessageDigest
 import java.util.UUID
 
 enum class ConflictAction { REPLACE, SKIP, KEEP_BOTH }
@@ -48,14 +46,14 @@ object FileOperationHelper {
     ): FileResult {
         try {
             if (!exists(source)) return FileResult.Failure
-            if (!exists(destinationDir) || !destinationDir.isDirectory) {
+            if (!exists(destinationDir) || !isDirectory(destinationDir)) {
                 return FileResult.Failure
             }
 
             val sourcePath = source.canonicalPath
             var destination = File(destinationDir, source.name)
 
-            if (source.isDirectory &&
+            if (isDirectory(source) &&
                 destination.canonicalPath.startsWith(sourcePath + File.separator)
             ) {
                 return FileResult.Failure
@@ -238,7 +236,7 @@ object FileOperationHelper {
                 destination.setLastModified(source.lastModified())
                 Files.isRegularFile(destinationPath, noFollow) &&
                     destination.length() == source.length() &&
-                    sameContent(source, destination)
+                    FileIntegrity.sameContent(source, destination)
             }
         } catch (_: Exception) {
             false
@@ -275,45 +273,57 @@ object FileOperationHelper {
                 ) return false
 
                 source.length() == destination.length() &&
-                    sameContent(source, destination)
+                    FileIntegrity.sameContent(source, destination)
             }
         } catch (_: Exception) {
             false
         }
     }
 
-    private fun sameContent(first: File, second: File): Boolean {
+
+    private fun shellQuote(value: String): String =
+        "'" + value.replace("'", "'\\''") + "'"
+
+    private fun rootExists(file: File): Boolean {
         return try {
-            if (first.length() != second.length()) return false
-
-
-            fun hash(file: File): ByteArray {
-                val localDigest = MessageDigest.getInstance("SHA-256")
-                FileInputStream(file).use { input ->
-                    val buffer = ByteArray(8192)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        localDigest.update(buffer, 0, count)
-                    }
-                }
-                return localDigest.digest()
-            }
-
-            val firstHash = hash(first)
-            val secondHash = hash(second)
-            firstHash.contentEquals(secondHash)
+            val path = shellQuote(file.absolutePath)
+            FileAccessManager.rootOperations.isAvailable() &&
+                FileAccessManager.rootOperations.execAsRoot(
+                    "test -e $path || test -L $path"
+                )
         } catch (_: Exception) {
             false
         }
     }
 
     private fun exists(file: File): Boolean {
-        return try {
+        val standardExists = try {
             provider.exists(file.absolutePath) ||
                 Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS)
         } catch (_: Exception) {
-            Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS)
+            false
+        }
+
+        return standardExists || rootExists(file)
+    }
+
+    private fun isDirectory(file: File): Boolean {
+        val standardDirectory = try {
+            file.isDirectory
+        } catch (_: Exception) {
+            false
+        }
+
+        if (standardDirectory) return true
+
+        return try {
+            val path = shellQuote(file.absolutePath)
+            FileAccessManager.rootOperations.isAvailable() &&
+                FileAccessManager.rootOperations.execAsRoot(
+                    "test -d $path"
+                )
+        } catch (_: Exception) {
+            false
         }
     }
 

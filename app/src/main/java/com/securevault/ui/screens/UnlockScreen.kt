@@ -4,19 +4,15 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.biometric.BiometricManager
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import com.securevault.utils.BiometricUnlockStore
+import com.securevault.ui.components.PasswordField
 import kotlinx.coroutines.delay
 
 fun Context.findFragmentActivity(): FragmentActivity? {
@@ -39,7 +35,6 @@ fun UnlockScreen(
 
     var pwd by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var isPwdVisible by remember { mutableStateOf(false) }
 
     val canAuthenticate = remember(context) {
         BiometricUnlockStore.canAuthenticate(context)
@@ -76,25 +71,10 @@ fun UnlockScreen(
         Text("Unlock Vault", style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(24.dp))
 
-        OutlinedTextField(
+        PasswordField(
             value = pwd,
             onValueChange = { pwd = it },
-            label = { Text("Password") },
-            visualTransformation = if (isPwdVisible) {
-                VisualTransformation.None
-            } else {
-                PasswordVisualTransformation()
-            },
-            trailingIcon = {
-                val icon = if (isPwdVisible) {
-                    Icons.Filled.Visibility
-                } else {
-                    Icons.Filled.VisibilityOff
-                }
-                IconButton(onClick = { isPwdVisible = !isPwdVisible }) {
-                    Icon(imageVector = icon, contentDescription = "Toggle Password")
-                }
-            },
+            label = "Password",
             modifier = Modifier.fillMaxWidth()
         )
 

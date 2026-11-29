@@ -9,7 +9,6 @@ import android.provider.MediaStore
 import com.securevault.fs.FileAccessManager
 import java.io.File
 import java.io.FileInputStream
-import java.security.MessageDigest
 import java.util.UUID
 
 object StorageHelper {
@@ -114,7 +113,7 @@ object StorageHelper {
                     try {
                         val digestMatches =
                             destination.length() == originalDestinationLength &&
-                            digest(destination).contentEquals(
+                            FileIntegrity.sha256(destination).contentEquals(
                                 originalDestinationDigest ?: ByteArray(0)
                             )
 
@@ -140,7 +139,7 @@ object StorageHelper {
             source.copyTo(staging, overwrite = true)
 
             stage = "verify_staging_content"
-            if (!sameContent(source, staging)) {
+            if (!FileIntegrity.sameContent(source, staging)) {
                 return false
             }
 
@@ -162,7 +161,7 @@ object StorageHelper {
                 }
 
                 originalDestinationLength = destination.length()
-                originalDestinationDigest = digest(destination)
+                originalDestinationDigest = FileIntegrity.sha256(destination)
 
                 val renamed = destination.renameTo(backup)
                 backupCreated = backup.isFile && !destination.exists()
@@ -183,7 +182,7 @@ object StorageHelper {
             }
 
             stage = "verify_final_content"
-            if (!sameContent(source, destination)) {
+            if (!FileIntegrity.sameContent(source, destination)) {
                 rollback()
                 return false
             }
@@ -408,90 +407,120 @@ object StorageHelper {
         return "'" + value.replace("'", "'\\''") + "'"
     }
 
-    private fun sameContent(first: File, second: File): Boolean {
-        if (!first.isFile || !second.isFile || first.length() != second.length()) {
-            return false
-        }
+    private fun saveViaMediaStore(
+        context: Context,
+        originalName: String,
+        mimeType: String,
+        data: ByteArray
+    ): String? {
+        val expectedDigest =
+            java.security.MessageDigest
+                .getInstance("SHA-256")
+                .digest(data)
 
-        return try {
-            digest(first).contentEquals(digest(second))
-        } catch (e: Exception) {
-            false
+        return writeVerifiedMediaStore(
+            context,
+            originalName,
+            mimeType,
+            expectedDigest
+        ) { output ->
+            output.write(data)
         }
     }
 
-    private fun digest(file: File): ByteArray {
-        val messageDigest = MessageDigest.getInstance("SHA-256")
-        FileInputStream(file).use { input ->
-            val buffer = ByteArray(8192)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                messageDigest.update(buffer, 0, count)
+    private fun saveViaMediaStoreFromFile(
+        context: Context,
+        originalName: String,
+        mimeType: String,
+        tempFile: File
+    ): String? {
+        if (!tempFile.isFile) return null
+
+        val expectedDigest = try {
+            FileIntegrity.sha256(tempFile)
+        } catch (_: Exception) {
+            return null
+        }
+
+        return writeVerifiedMediaStore(
+            context,
+            originalName,
+            mimeType,
+            expectedDigest
+        ) { output ->
+            java.io.FileInputStream(tempFile).use { input ->
+                input.copyTo(output)
             }
         }
-        return messageDigest.digest()
     }
 
-    private fun saveViaMediaStore(context: Context, originalName: String, mimeType: String, data: ByteArray): String? {
+    private fun writeVerifiedMediaStore(
+        context: Context,
+        originalName: String,
+        mimeType: String,
+        expectedDigest: ByteArray,
+        writeContent: (java.io.OutputStream) -> Unit
+    ): String? {
         val folder = getFolderForMime(mimeType)
-        val values = buildContentValues(originalName, mimeType, folder)
+        val values = buildContentValues(
+            originalName,
+            mimeType,
+            folder
+        )
         val collection = getCollectionForMime(mimeType)
-        val uri = context.contentResolver.insert(collection, values) ?: return null
+        val resolver = context.contentResolver
 
-        return try {
-            val output = context.contentResolver.openOutputStream(uri)
-                ?: throw IllegalStateException("MediaStore output stream unavailable")
-
-            output.use { it.write(data) }
-            "Internal Storage/$folder/$originalName"
-        } catch (e: Exception) {
-            try {
-                context.contentResolver.delete(uri, null, null)
-            } catch (_: Exception) { }
+        val uri = try {
+            resolver.insert(collection, values)
+        } catch (_: Exception) {
             null
-        }
-    }
-
-    private fun saveViaMediaStoreFromFile(context: Context, originalName: String, mimeType: String, tempFile: File): String? {
-        val folder = getFolderForMime(mimeType)
-        val values = buildContentValues(originalName, mimeType, folder)
-        val collection = getCollectionForMime(mimeType)
-        val uri = context.contentResolver.insert(collection, values) ?: return null
+        } ?: return null
 
         return try {
-            val output = context.contentResolver.openOutputStream(uri)
-                ?: throw IllegalStateException("MediaStore output stream unavailable")
+            val output = resolver.openOutputStream(uri)
+                ?: throw IllegalStateException(
+                    "MediaStore output stream unavailable"
+                )
 
-            output.use { outputStream ->
-                FileInputStream(tempFile).use { input ->
-                    input.copyTo(outputStream)
-                }
+            output.use { stream ->
+                writeContent(stream)
+                stream.flush()
             }
 
-            val input = context.contentResolver.openInputStream(uri)
-                ?: throw IllegalStateException("MediaStore verification stream unavailable")
+            val input = resolver.openInputStream(uri)
+                ?: throw IllegalStateException(
+                    "MediaStore verification stream unavailable"
+                )
 
             val actualDigest = input.use { stream ->
-                val messageDigest = MessageDigest.getInstance("SHA-256")
+                val messageDigest =
+                    java.security.MessageDigest
+                        .getInstance("SHA-256")
                 val buffer = ByteArray(8192)
+
                 while (true) {
                     val count = stream.read(buffer)
                     if (count < 0) break
                     messageDigest.update(buffer, 0, count)
                 }
+
                 messageDigest.digest()
             }
 
-            if (!actualDigest.contentEquals(digest(tempFile))) {
-                throw IllegalStateException("MediaStore content verification failed")
+            if (!actualDigest.contentEquals(expectedDigest)) {
+                throw IllegalStateException(
+                    "MediaStore content verification failed"
+                )
             }
 
             "Internal Storage/$folder/$originalName"
-        } catch (e: Exception) {
+
+        } catch (_: Exception) {
             try {
-                context.contentResolver.delete(uri, null, null)
-            } catch (_: Exception) { }
+                resolver.delete(uri, null, null)
+            } catch (_: Exception) {
+                // Preserve original failure result.
+            }
             null
         }
     }

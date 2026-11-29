@@ -45,7 +45,7 @@ class ProRootOperations : RootOperations {
             val command =
                 "mkdir -p -- ${quote(parentDir)} && " +
                 "cp -a -- ${quote(sourcePath)} ${quote(destPath)} && " +
-                "test -e ${quote(destPath)}"
+                "(test -e ${quote(destPath)} || test -L ${quote(destPath)})"
             execAsRoot(command)
         } catch (_: Exception) {
             false
@@ -126,7 +126,8 @@ class ProRootOperations : RootOperations {
 
     override fun deleteAsRoot(path: String): Boolean {
         return execAsRoot(
-            "rm -rf -- ${quote(path)} && test ! -e ${quote(path)}"
+            "rm -rf -- ${quote(path)} && " +
+                "test ! -e ${quote(path)} && test ! -L ${quote(path)}"
         )
     }
 
@@ -136,7 +137,8 @@ class ProRootOperations : RootOperations {
             val command =
                 "mkdir -p -- ${quote(parentDir)} && " +
                 "mv -- ${quote(fromPath)} ${quote(toPath)} && " +
-                "test -e ${quote(toPath)} && test ! -e ${quote(fromPath)}"
+                "(test -e ${quote(toPath)} || test -L ${quote(toPath)}) && " +
+                "test ! -e ${quote(fromPath)} && test ! -L ${quote(fromPath)}"
             execAsRoot(command)
         } catch (_: Exception) {
             false

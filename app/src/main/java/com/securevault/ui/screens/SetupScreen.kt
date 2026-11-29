@@ -1,17 +1,13 @@
 package com.securevault.ui.screens
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.securevault.ui.components.PasswordField
 
 @Composable
 fun SetupScreen(
@@ -23,8 +19,6 @@ fun SetupScreen(
     var confirm by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 
-    var isPwdVisible by remember { mutableStateOf(false) }
-    var isConfirmVisible by remember { mutableStateOf(false) }
 
     val isMinLength = pwd.length >= 8
     val hasUpperCase = pwd.any { it.isUpperCase() }
@@ -69,31 +63,13 @@ fun SetupScreen(
 
         Spacer(Modifier.height(24.dp))
 
-        OutlinedTextField(
+        PasswordField(
             value = pwd,
             onValueChange = {
                 pwd = it
                 error = null
             },
-            label = { Text("Password") },
-            visualTransformation = if (isPwdVisible) {
-                VisualTransformation.None
-            } else {
-                PasswordVisualTransformation()
-            },
-            trailingIcon = {
-                val icon = if (isPwdVisible) {
-                    Icons.Filled.Visibility
-                } else {
-                    Icons.Filled.VisibilityOff
-                }
-                IconButton(onClick = { isPwdVisible = !isPwdVisible }) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = "Toggle Password"
-                    )
-                }
-            },
+            label = "Password",
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -131,31 +107,13 @@ fun SetupScreen(
 
         Spacer(Modifier.height(16.dp))
 
-        OutlinedTextField(
+        PasswordField(
             value = confirm,
             onValueChange = {
                 confirm = it
                 error = null
             },
-            label = { Text("Confirm Password") },
-            visualTransformation = if (isConfirmVisible) {
-                VisualTransformation.None
-            } else {
-                PasswordVisualTransformation()
-            },
-            trailingIcon = {
-                val icon = if (isConfirmVisible) {
-                    Icons.Filled.Visibility
-                } else {
-                    Icons.Filled.VisibilityOff
-                }
-                IconButton(onClick = { isConfirmVisible = !isConfirmVisible }) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = "Toggle Password"
-                    )
-                }
-            },
+            label = "Confirm Password",
             modifier = Modifier.fillMaxWidth()
         )
 

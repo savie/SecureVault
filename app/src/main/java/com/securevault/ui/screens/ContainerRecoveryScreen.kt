@@ -3,16 +3,12 @@ package com.securevault.ui.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.securevault.data.local.ContainerItem
+import com.securevault.ui.components.PasswordField
 import com.securevault.ui.viewmodel.ContainerRecoveryUiState
 
 @Composable
@@ -23,7 +19,6 @@ fun ContainerRecoveryScreen(
     onRecover: (ContainerItem, String) -> Unit
 ) {
     var passwords by remember { mutableStateOf(mapOf<String, String>()) }
-    var visiblePasswords by remember { mutableStateOf(setOf<String>()) }
 
     val pending = recovery.pending
 
@@ -105,46 +100,15 @@ fun ContainerRecoveryScreen(
                         if (!item.usesMasterPassword) {
                             Spacer(Modifier.height(12.dp))
 
-                            OutlinedTextField(
+                            PasswordField(
                                 value = passwords[item.id] ?: "",
                                 onValueChange = {
                                     passwords = passwords + (item.id to it)
                                 },
-                                label = { Text("Container Password") },
+                                label = "Container Password",
                                 singleLine = true,
-                                visualTransformation =
-                                    if (item.id in visiblePasswords) {
-                                        VisualTransformation.None
-                                    } else {
-                                        PasswordVisualTransformation()
-                                    },
-                                trailingIcon = {
-                                    IconButton(
-                                        onClick = {
-                                            visiblePasswords =
-                                                if (item.id in visiblePasswords) {
-                                                    visiblePasswords - item.id
-                                                } else {
-                                                    visiblePasswords + item.id
-                                                }
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector =
-                                                if (item.id in visiblePasswords) {
-                                                    Icons.Filled.Visibility
-                                                } else {
-                                                    Icons.Filled.VisibilityOff
-                                                },
-                                            contentDescription =
-                                                if (item.id in visiblePasswords) {
-                                                    "Hide password"
-                                                } else {
-                                                    "Show password"
-                                                }
-                                        )
-                                    }
-                                },
+                                showPasswordDescription = "Show password",
+                                hidePasswordDescription = "Hide password",
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
