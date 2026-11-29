@@ -49,7 +49,7 @@ dependencies {
     implementation("androidx.fragment:fragment-ktx:1.9.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
     implementation("androidx.lifecycle:lifecycle-process:2.10.0")
-    implementation("androidx.navigation:navigation-compose:2.9.8")
+    implementation("androidx.navigation:navigation-compose:2.10.2")
     implementation("org.apache.commons:commons-compress:1.28.0")
     implementation("commons-codec:commons-codec:1.23.0")
     testImplementation("junit:junit:4.13.2")
