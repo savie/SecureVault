@@ -107,8 +107,6 @@ fun ContainerRecoveryScreen(
                                 },
                                 label = "Container Password",
                                 singleLine = true,
-                                showPasswordDescription = "Show password",
-                                hidePasswordDescription = "Hide password",
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }

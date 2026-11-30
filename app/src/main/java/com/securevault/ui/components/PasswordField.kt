@@ -24,9 +24,9 @@ fun PasswordField(
     onValueChange: (String) -> Unit,
     label: String,
     modifier: Modifier = Modifier,
-    singleLine: Boolean = false,
-    showPasswordDescription: String = "Toggle Password",
-    hidePasswordDescription: String = showPasswordDescription,
+    singleLine: Boolean = true,
+    showPasswordDescription: String = "Show password",
+    hidePasswordDescription: String = "Hide password",
     colors: TextFieldColors = OutlinedTextFieldDefaults.colors()
 ) {
     var isPasswordVisible by remember { mutableStateOf(false) }

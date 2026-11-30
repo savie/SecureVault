@@ -19,10 +19,11 @@ Dokumen ini merupakan panduan operasional utama AI Assistant untuk SecureVault. 
 Komponen| Konfigurasi
 OS| Android
 IDE| Code On The Go (CoGo)
-Kotlin| 1.9+
-JVM| 17
-Gradle| 9.6.1
-minSdk / targetSdk / compileSdk| 26 / 34 / 34
+Android Gradle Plugin| 9.3.1
+Kotlin Compose plugin| 2.4.21
+JDK build environment| 21
+Gradle| 9.7.0
+minSdk / targetSdk / compileSdk| 26 / 34 / 36
 Free package| "com.securevault"
 Pro package| "com.securevault.pro"
 
@@ -234,6 +235,17 @@ Container session| "ContainerSessionManager"
 Storage destination| "StorageHelper"
 Navigation| App navigation
 
+Shared UI — PasswordField
+
+- "PasswordField.kt" merupakan reusable component untuk input password dan visibility toggle.
+- Komponen digunakan oleh "SetupScreen", "UnlockScreen", "CreateContainerDialog", "PasswordInputDialog", dan "ContainerRecoveryScreen".
+- Default input menggunakan "singleLine = true".
+- Accessibility description default menggunakan "Show password" dan "Hide password".
+- Visibility state bersifat lokal pada masing-masing instance field; jangan membagikan state visibility antar-field.
+- Warna dan tampilan dapat dikonfigurasi oleh caller melalui parameter komponen.
+- Validasi password, konfirmasi, authentication, biometric fallback, recovery, dan Auto-Lock tetap menjadi tanggung jawab fitur masing-masing.
+- Komponen ini bukan universal dialog dan tidak boleh mengambil alih domain behavior caller.
+
 Screen berfokus pada UI. ViewModel menghubungkan UI state dengan operasi domain. Hindari abstraksi, dependency, dan perpindahan ownership yang tidak diperlukan.
 
 6. ARCHITECTURE & SECURITY GUARDRAILS
@@ -306,6 +318,8 @@ Audit
 - Jangan menyebut dugaan sebagai bug terbukti.
 - Jangan mengubah repository selama audit.
 - Setelah audit, diskusikan hasil dan tunggu persetujuan scope sebelum implementasi lokal.
+- Audit atau matriks yang telah dinyatakan COMPLETE tidak perlu diulang tanpa alasan teknis yang terbukti.
+- Untuk phase lanjutan, gunakan hasil audit dan checkpoint terdahulu sebagai baseline; lakukan audit read-only yang terarah hanya pada file, caller, dependency, dan behavior yang relevan dengan scope baru.
 
 Implementasi
 
@@ -353,10 +367,18 @@ AI pada sesi baru wajib:
 6. Meminta output branch, "git log -5", tag, dan "git status --short".
 7. Memeriksa kondisi lokal tanpa mengubahnya.
 8. Membandingkan kondisi aktual dengan checkpoint Handoff.
-9. Mengidentifikasi pekerjaan berikutnya berdasarkan Roadmap.
+9. Mengidentifikasi pekerjaan berikutnya berdasarkan Roadmap dan status checkpoint.
 10. Mengonfirmasi kepada user sebelum memulai scope baru.
 
 Jangan langsung melakukan patch setelah membaca Handoff.
+
+Transisi setelah checkpoint A6
+
+- Jika checkpoint A6 sudah berhasil di-commit dan di-push, pekerjaan berikutnya adalah Phase 6.9A — Multi-select.
+- Jangan mengulang audit Final Audit Matrix A–D atau audit Phase 6.8 yang telah COMPLETE.
+- Gunakan hasil audit dan implementasi sebelumnya sebagai baseline. Lakukan targeted read-only audit khusus Multi-select untuk memastikan current callers, selection state, UI entry points, dan interaksi dengan file operation.
+- Setelah targeted audit, sepakati scope dan acceptance criteria 6.9A sebelum patch lokal.
+- Jangan mengubah prioritas Phase 6.9B–D tanpa persetujuan user.
 
 Jika kondisi Git berbeda dari checkpoint Handoff, gunakan repository aktual sebagai sumber kebenaran untuk kondisi lokal dan diskusikan perbedaannya terlebih dahulu.
 
@@ -376,16 +398,27 @@ A2| Vault Operation Consolidation| DONE
 A3| Container Session & Security| DONE
 A4| App Entry & Recovery| DONE
 A5| Settings Ownership| DONE
-A6| Shared UI Consolidation| NOT STARTED
+A6| Shared UI Consolidation| IMPLEMENTED & VERIFIED; CHECKPOINT PENDING
 
-A6: Konsolidasi password field dan visibility pada "SetupScreen", "UnlockScreen", "CreateContainerDialog", "PasswordInputDialog", dan "ContainerRecoveryScreen".
+A6: Konsolidasi shared password field dan visibility pada "SetupScreen", "UnlockScreen", "CreateContainerDialog", "PasswordInputDialog", dan "ContainerRecoveryScreen".
 
-Pertahankan validasi per fitur, authentication, recovery, dan Auto-Lock. Jangan membuat universal dialog. Scope final ditentukan melalui audit GitHub dan persetujuan user.
+Hasil implementasi A6:
+- Shared "PasswordField" menggunakan single-line input sebagai default.
+- Accessibility description default konsisten menggunakan "Show password" dan "Hide password".
+- Warna dan tampilan tetap dapat dikonfigurasi caller.
+- Validasi per fitur, authentication, biometric fallback, recovery, dan Auto-Lock tetap dipertahankan pada ownership masing-masing.
+- Tidak dibuat universal dialog.
+- Build, unit test, lint, dan smoke test Free/Pro telah berhasil diverifikasi pada pekerjaan lokal.
+
+Phase 6.8 dinyatakan COMPLETE setelah checkpoint A6 berhasil di-commit dan di-push.
 
 10.2 Planned Development
 
 Phase| Scope| Status
-6.9A–D| Multi-select, Batch Operations, Search, Bookmarks| PLANNED
+6.9A| Multi-select| NEXT — AFTER A6 CHECKPOINT
+6.9B| Batch Operations| PLANNED
+6.9C| Search| PLANNED
+6.9D| Bookmarks| PLANNED
 7.0| In-app Viewer: Image, Video, PDF, Text| PLANNED
 7.1| Localization (default English)| PLANNED
 7.2| Network Clients| DEFERRED
@@ -393,7 +426,9 @@ Phase| Scope| Status
 
 Phase 6.7 mencakup Container Database Migration, Master Password, Biometric, Vault Encryption Integrity, serta Auto-Lock Lifecycle dan Recovery. Hasilnya menjadi baseline yang wajib dipertahankan.
 
-Phase 6.9 dikerjakan setelah Phase 6.8 selesai. Setiap subtask tetap memerlukan scope dan acceptance criteria sebelum implementasi.
+Phase 6.9 dikerjakan setelah checkpoint A6. Urutan kerja adalah 6.9A Multi-select, 6.9B Batch Operations, 6.9C Search, dan 6.9D Bookmarks. Setiap subtask tetap memerlukan targeted audit, scope, dan acceptance criteria sebelum implementasi.
+
+Pekerjaan pertama Phase 6.9 adalah targeted read-only audit untuk Multi-select. Audit ini bukan pengulangan audit repository atau Final Audit Matrix A–D.
 
 Phase 7.0 menyediakan viewer internal agar file dapat dibuka tanpa selalu menggunakan aplikasi eksternal.
 
@@ -411,10 +446,13 @@ Roadmap merupakan backlog jangka panjang. Rencana tidak boleh dihapus atau diuba
 
 Item| Nilai
 Branch| "master"
-Last checkpoint| "0aa81b576cb0afd7180c99baadd9ace67fd4676a"
-Commit| "refactor: complete settings ownership"
+Last committed checkpoint| "6e424d5f916d54d51ee11fa29bfe9abc58b75d25"
+Commit| "build: modernize toolchain and complete phase D hardening"
+Local implementation| A6 — Shared UI Consolidation; verified, checkpoint pending
+Final Audit Matrix A–D| COMPLETE
+Phase 6.8| A1–A5 checkpointed; A6 implementation verified locally, checkpoint pending
 Target release| "v1.6.8"
-Next task| A6
+Next task after A6 checkpoint| Phase 6.9A — Multi-select
 
 Verifikasi kondisi aktual melalui Git pada setiap sesi baru.
 
@@ -422,17 +460,20 @@ Verifikasi kondisi aktual melalui Git pada setiap sesi baru.
 
 Subtask| Commit
 Architecture Audit| Read-only
+Final Audit Matrix A–D| COMPLETE; final checkpoint: "6e424d5"
 A1| "77b24b6"
 A2| "51048bb"
 A3.1| "77d4684"
 A3.2| "8770a76"
 A4| Tidak ada checkpoint terpisah
 A5| "0aa81b5"
+A6| Implemented and verified locally; commit/push checkpoint pending.
 
 11.3 Pending
 
-- A6 — Shared UI Consolidation.
+- Checkpoint A6: commit dan push perubahan A6 serta HANDOFF yang diperbarui.
 - Biometric Unmount untuk Container dengan manual password (terpisah dari A6).
+- Setelah checkpoint A6: mulai Phase 6.9A — Multi-select.
 - Release "v1.6.8" setelah A1–A6 dan seluruh verifikasi selesai.
 
 Tidak perlu tag per subtask. Tag release hanya dibuat setelah verifikasi selesai dan mendapat persetujuan user.
@@ -449,5 +490,5 @@ HANDOFF adalah panduan kerja, bukan changelog.
 ---
 
 END OF HANDOFF
-Versi: 1.7
-Tanggal pembaruan: 24 November 2026
+Versi: 1.8
+Tanggal pembaruan: 30 November 2026
